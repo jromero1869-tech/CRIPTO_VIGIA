@@ -34,7 +34,7 @@ Los avisos se configuran en `config.json`, editándolo directamente en GitHub (a
 | `stopAtr` / `takeAtr` | `2` / `4` | Stop a 2 ATR y objetivo a 4 ATR del precio de entrada (0 = sin objetivo). |
 | `dxyWeight` | `1` | Peso del filtro del dólar (0 = desactivado). |
 
-Antes de cambiar `config.json`, prueba la combinación en el panel. Los ajustes del backtest se guardan en tu navegador y no tocan los avisos. Fíjate sobre todo en la cifra **«Antes de comisiones»**: si es negativa, las señales no tienen ventaja y no hay ajuste de stop que lo arregle. Si es positiva pero la neta es negativa, el problema son los costes, y la solución es operar menos o con órdenes límite (comisión *maker*, 0,25 %).
+Antes de cambiar `config.json`, prueba la combinación en el panel con el botón **«Los 3 pares»** y un periodo de 2 o 3 años: ejecuta la misma configuración en BTC, ETH y XRP y da un resumen conjunto. Si una configuración solo funciona en un par, probablemente es casualidad. Los ajustes del backtest se guardan en tu navegador y no tocan los avisos. Fíjate sobre todo en la cifra **«Antes de comisiones»**: si es negativa, las señales no tienen ventaja y no hay ajuste de stop que lo arregle. Si es positiva pero la neta es negativa, el problema son los costes, y la solución es operar menos o con órdenes límite (comisión *maker*, 0,25 %).
 
 ## Puesta en marcha (unos 15 minutos)
 

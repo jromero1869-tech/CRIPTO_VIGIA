@@ -98,8 +98,18 @@ function signalMsg(p, k, s, ind, i, src) {
     `Vela de ${IV.label} cerrada: ${hora(k.t + BAR)}`,
     `Precio ${eur(k.c)} · RSI ${s.rsi != null ? s.rsi.toFixed(0) : '–'} · ${trendText(ind, i, k.c)}`,
     ...s.why.map(w => '• ' + esc(w)),
+    ...(up ? [levels(k.c, ind, i)] : []),
     `<i>Datos: ${src}. Señal técnica, no garantía.</i>` + panel()
   ].join('\n');
+}
+
+// Stop y objetivo orientativos para una compra, con las mismas reglas que el backtest
+function levels(px, ind, i) {
+  const c = Object.assign({}, Ind.DEFAULT_CFG, CONFIG.signals), a = ind.atr[i];
+  let stop, take, how;
+  if (c.stopMode === 'atr' && a) { stop = c.stopAtr > 0 ? px - c.stopAtr * a : null; take = c.takeAtr > 0 ? px + c.takeAtr * a : null; how = `${c.stopAtr} / ${c.takeAtr} × ATR`; }
+  else { stop = c.stopPct > 0 ? px * (1 - c.stopPct / 100) : null; take = c.takePct > 0 ? px * (1 + c.takePct / 100) : null; how = `${c.stopPct} % / ${c.takePct} %`; }
+  return `🎯 Stop ${stop != null ? eur(stop) : '–'} · Objetivo ${take != null ? eur(take) : '–'} (${how}, sobre el precio de cierre)`;
 }
 
 function squeezeMsg(p, k, s, src) {

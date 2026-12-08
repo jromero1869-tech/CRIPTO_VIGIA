@@ -27,11 +27,12 @@ Los avisos se configuran en `config.json`, editándolo directamente en GitHub (a
 
 | Ajuste | Valor inicial | Qué hace |
 |---|---|---|
-| `interval` | `"4h"` | Marco temporal de los avisos: `"1h"`, `"4h"` o `"1d"`. |
-| `threshold` | `3` | Puntos necesarios para avisar. Más alto, menos señales y más exigentes. |
+| `interval` | `"1d"` | Marco temporal de los avisos: `"1h"`, `"4h"` o `"1d"`. |
+| `threshold` | `2` | Puntos necesarios para avisar. Más alto, menos señales y más exigentes. |
 | `trendOnly` | `true` | Solo avisa de compras con el precio sobre la EMA 200. Las ventas avisan siempre, porque sirven para salir. |
-| `stopMode` | `"atr"` | Stop y objetivo en múltiplos de ATR (`"atr"`) o en porcentaje (`"pct"`). Solo afecta al backtest. |
-| `stopAtr` / `takeAtr` | `2` / `4` | Stop a 2 ATR y objetivo a 4 ATR del precio de entrada (0 = sin objetivo). |
+| `stopMode` | `"pct"` | Stop y objetivo en porcentaje (`"pct"`) o en múltiplos de ATR (`"atr"`). Los avisos de compra incluyen el stop y el objetivo calculados así. |
+| `stopPct` / `takePct` | `6` / `12` | Stop al −6 % y objetivo al +12 % del precio de entrada (0 = sin objetivo). |
+| `stopAtr` / `takeAtr` | `2` / `4` | Lo mismo en múltiplos de ATR, si `stopMode` es `"atr"`. |
 | `dxyWeight` | `1` | Peso del filtro del dólar (0 = desactivado). |
 
 Antes de cambiar `config.json`, prueba la combinación en el panel con el botón **«Los 3 pares»** y un periodo de 2 o 3 años: ejecuta la misma configuración en BTC, ETH y XRP y da un resumen conjunto. Si una configuración solo funciona en un par, probablemente es casualidad. Los ajustes del backtest se guardan en tu navegador y no tocan los avisos. Fíjate sobre todo en la cifra **«Antes de comisiones»**: si es negativa, las señales no tienen ventaja y no hay ajuste de stop que lo arregle. Si es positiva pero la neta es negativa, el problema son los costes, y la solución es operar menos o con órdenes límite (comisión *maker*, 0,25 %).

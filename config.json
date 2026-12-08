@@ -1,22 +1,53 @@
 {
-  "interval": "4h",
+  "interval": "1d",
   "pairs": [
-    { "name": "BTC/EUR", "binance": "BTCEUR", "kraken": "XBTEUR" },
-    { "name": "ETH/EUR", "binance": "ETHEUR", "kraken": "ETHEUR" },
-    { "name": "XRP/EUR", "binance": "XRPEUR", "kraken": "XRPEUR" }
+    {
+      "name": "BTC/EUR",
+      "binance": "BTCEUR",
+      "kraken": "XBTEUR"
+    },
+    {
+      "name": "ETH/EUR",
+      "binance": "ETHEUR",
+      "kraken": "ETHEUR"
+    },
+    {
+      "name": "XRP/EUR",
+      "binance": "XRPEUR",
+      "kraken": "XRPEUR"
+    }
   ],
   "signals": {
-    "emaFast": 9, "emaSlow": 21, "emaTrend": 200,
-    "rsiLen": 14, "rsiLow": 30, "rsiHigh": 70,
-    "macdFast": 12, "macdSlow": 26, "macdSignal": 9,
-    "bbLen": 20, "bbMult": 2, "squeezeLookback": 120, "squeezePct": 0.15,
-    "volLen": 20, "volMult": 2,
-    "threshold": 3,
-    "dxyEma": 50, "dxyWeight": 1,
+    "emaFast": 9,
+    "emaSlow": 21,
+    "emaTrend": 200,
+    "rsiLen": 14,
+    "rsiLow": 30,
+    "rsiHigh": 70,
+    "macdFast": 12,
+    "macdSlow": 26,
+    "macdSignal": 9,
+    "bbLen": 20,
+    "bbMult": 2,
+    "squeezeLookback": 120,
+    "squeezePct": 0.15,
+    "volLen": 20,
+    "volMult": 2,
+    "threshold": 2,
+    "dxyEma": 50,
+    "dxyWeight": 1,
     "trendOnly": true,
-    "stopMode": "atr", "atrLen": 14, "stopAtr": 2, "takeAtr": 4
+    "stopMode": "pct",
+    "atrLen": 14,
+    "stopAtr": 2,
+    "takeAtr": 4,
+    "stopPct": 6,
+    "takePct": 12
   },
-  "dxy": { "binance": "EURUSDT", "kraken": "EURUSD" },
+  "dxy": {
+    "binance": "EURUSDT",
+    "kraken": "EURUSD"
+  },
   "alerts": {
     "squeeze": true,
     "dailySummaryHour": 8,

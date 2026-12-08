@@ -21,8 +21,11 @@
     feePct: 0.40,          // comisión por lado (%) — Kraken Pro taker, nivel inicial
     stopPct: 3,            // stop-loss (%) en el backtest; 0 = sin stop
     takePct: 6,            // take-profit (%) en el backtest; 0 = sin objetivo
-    dxyEma: 50,            // EMA (en horas) del índice dólar
-    dxyWeight: 1           // puntos que suma/resta el dólar; 0 = no se usa
+    dxyEma: 50,            // EMA (en velas) del índice dólar
+    dxyWeight: 1,          // puntos que suma/resta el dólar; 0 = no se usa
+    trendOnly: false,      // true = solo compra con el precio sobre la EMA de tendencia
+    stopMode: 'pct',       // 'pct' = stop/objetivo en %; 'atr' = en múltiplos de ATR
+    atrLen: 14, stopAtr: 2, takeAtr: 4  // stop y objetivo en ATR (0 = sin objetivo)
   };
 
   /*
@@ -113,6 +116,15 @@
     return n < 20 ? null : below / n;
   }
 
+  // ATR de Wilder
+  function atr(candles, n) {
+    const out = new Array(candles.length).fill(null); if (candles.length <= n) return out;
+    const tr = candles.map((k, i) => i === 0 ? k.h - k.l : Math.max(k.h - k.l, Math.abs(k.h - candles[i - 1].c), Math.abs(k.l - candles[i - 1].c)));
+    let a = 0; for (let i = 1; i <= n; i++) a += tr[i]; a /= n; out[n] = a;
+    for (let i = n + 1; i < candles.length; i++) { a = (a * (n - 1) + tr[i]) / n; out[i] = a; }
+    return out;
+  }
+
   function compute(candles, cfgIn) {
     const cfg = Object.assign({}, DEFAULT_CFG, cfgIn || {});
     const c = candles.map(k => k.c), v = candles.map(k => k.v);
@@ -122,7 +134,8 @@
       rsi: rsi(c, cfg.rsiLen),
       macd: macd(c, cfg.macdFast, cfg.macdSlow, cfg.macdSignal),
       bb: bollinger(c, cfg.bbLen, cfg.bbMult),
-      volAvg: sma(v, cfg.volLen)
+      volAvg: sma(v, cfg.volLen),
+      atr: atr(candles, cfg.atrLen)
     };
   }
 
@@ -179,8 +192,10 @@
       }
       const wr = pctRank(ind.bb.width, i, cfg.squeezeLookback);
       const squeeze = wr != null && wr <= cfg.squeezePct;
-      const side = score >= cfg.threshold ? 'buy' : score <= -cfg.threshold ? 'sell' : null;
-      out.push({ t: k.t, score, side, why, squeeze, rsi: ind.rsi[i] });
+      let side = score >= cfg.threshold ? 'buy' : score <= -cfg.threshold ? 'sell' : null;
+      let blocked = false;
+      if (side === 'buy' && cfg.trendOnly && !(ind.emaTrend[i] != null && k.c > ind.emaTrend[i])) { side = null; blocked = true; }
+      out.push({ t: k.t, score, side, why, squeeze, blocked, rsi: ind.rsi[i] });
     }
     return { ind, sig: out };
   }
@@ -204,11 +219,20 @@
       // 1) Señal de venta de la vela anterior: se sale a la apertura
       if (pos && sig[i - 1].side === 'sell') close(k.o, 'Señal venta');
       // 2) Señal de compra de la vela anterior: se entra a la apertura
-      if (!pos && sig[i - 1].side === 'buy') pos = { t: k.t, entry: k.o };
+      if (!pos && sig[i - 1].side === 'buy') {
+        pos = { t: k.t, entry: k.o };
+        const a = ind.atr[i - 1];
+        if (cfg.stopMode === 'atr' && a) {
+          pos.stop = cfg.stopAtr > 0 ? k.o - cfg.stopAtr * a : null;
+          pos.take = cfg.takeAtr > 0 ? k.o + cfg.takeAtr * a : null;
+        } else {
+          pos.stop = cfg.stopPct > 0 ? k.o * (1 - cfg.stopPct / 100) : null;
+          pos.take = cfg.takePct > 0 ? k.o * (1 + cfg.takePct / 100) : null;
+        }
+      }
       // 3) Stop / objetivo dentro de la vela (incluida la de entrada)
       if (pos) {
-        const stop = cfg.stopPct > 0 ? pos.entry * (1 - cfg.stopPct / 100) : null;
-        const take = cfg.takePct > 0 ? pos.entry * (1 + cfg.takePct / 100) : null;
+        const stop = pos.stop, take = pos.take;
         if (stop != null && k.l <= stop) close(Math.min(stop, k.o), 'Stop');
         else if (take != null && k.h >= take) close(Math.max(take, k.o), 'Objetivo');
       }
@@ -230,5 +254,5 @@
     };
   }
 
-  return { DEFAULT_CFG, sma, ema, rsi, macd, bollinger, compute, signals, backtest, dxyFromFx };
+  return { DEFAULT_CFG, sma, ema, rsi, macd, bollinger, atr, compute, signals, backtest, dxyFromFx };
 });

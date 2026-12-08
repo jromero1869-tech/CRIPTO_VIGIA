@@ -21,7 +21,9 @@ const TZ = CONFIG.alerts.timezone || 'Europe/Madrid';
 const args = new Set(process.argv.slice(2));
 const DRY = args.has('--dry');
 const TEST = args.has('--test');
-const HOUR = 3600e3;
+const IV = { '1h': { ms: 3600e3, kraken: 60, label: '1 h' }, '4h': { ms: 4 * 3600e3, kraken: 240, label: '4 h' }, '1d': { ms: 86400e3, kraken: 1440, label: '1 día' } }[CONFIG.interval || '1h'];
+if (!IV) throw new Error('interval en config.json debe ser 1h, 4h o 1d');
+const BAR = IV.ms;
 
 // ---------- Datos de mercado ----------
 async function getJSON(url) {
@@ -35,7 +37,7 @@ async function fromBinance(symbol) {
   let last;
   for (const h of hosts) {
     try {
-      const rows = await getJSON(`${h}/api/v3/klines?symbol=${symbol}&interval=1h&limit=500`);
+      const rows = await getJSON(`${h}/api/v3/klines?symbol=${symbol}&interval=${CONFIG.interval || '1h'}&limit=500`);
       const now = Date.now();
       return rows.filter(r => r[6] < now) // solo velas cerradas
         .map(r => ({ t: r[0], o: +r[1], h: +r[2], l: +r[3], c: +r[4], v: +r[5] }));
@@ -45,7 +47,7 @@ async function fromBinance(symbol) {
 }
 
 async function fromKraken(pair) {
-  const j = await getJSON(`https://api.kraken.com/0/public/OHLC?pair=${pair}&interval=60`);
+  const j = await getJSON(`https://api.kraken.com/0/public/OHLC?pair=${pair}&interval=${IV.kraken}`);
   if (j.error && j.error.length) throw new Error(j.error.join(', '));
   const key = Object.keys(j.result).find(k => k !== 'last');
   const rows = j.result[key];
@@ -93,7 +95,7 @@ function signalMsg(p, k, s, ind, i, src) {
   const up = s.side === 'buy';
   return [
     `${up ? '🟢' : '🔴'} <b>${esc(p.name)} · posible giro ${up ? 'alcista' : 'bajista'}</b> (${s.score > 0 ? '+' : ''}${s.score})`,
-    `Vela 1 h cerrada: ${hora(k.t + HOUR)}`,
+    `Vela de ${IV.label} cerrada: ${hora(k.t + BAR)}`,
     `Precio ${eur(k.c)} · RSI ${s.rsi != null ? s.rsi.toFixed(0) : '–'} · ${trendText(ind, i, k.c)}`,
     ...s.why.map(w => '• ' + esc(w)),
     `<i>Datos: ${src}. Señal técnica, no garantía.</i>` + panel()
@@ -103,15 +105,16 @@ function signalMsg(p, k, s, ind, i, src) {
 function squeezeMsg(p, k, s, src) {
   return [
     `🟡 <b>${esc(p.name)} · volatilidad en mínimos</b>`,
-    `Las bandas de Bollinger están en su 15 % más estrecho de las últimas ${CONFIG.signals.squeezeLookback} h: suele preceder a un movimiento fuerte, sin decir hacia dónde.`,
-    `Precio ${eur(k.c)} · RSI ${s.rsi != null ? s.rsi.toFixed(0) : '–'} · ${hora(k.t + HOUR)}`,
+    `Las bandas de Bollinger están en su 15 % más estrecho de las últimas ${CONFIG.signals.squeezeLookback} velas de ${IV.label}: suele preceder a un movimiento fuerte, sin decir hacia dónde.`,
+    `Precio ${eur(k.c)} · RSI ${s.rsi != null ? s.rsi.toFixed(0) : '–'} · ${hora(k.t + BAR)}`,
     `<i>Datos: ${src}.</i>` + panel()
   ].join('\n');
 }
 
 function statusLine(p, candles, res) {
   const i = candles.length - 1, k = candles[i], s = res.sig[i], ind = res.ind;
-  const d24 = candles.length > 24 ? (k.c / candles[i - 24].c - 1) * 100 : null;
+  const back = Math.max(1, Math.round(86400e3 / BAR));
+  const d24 = candles.length > back ? (k.c / candles[i - back].c - 1) * 100 : null;
   return `<b>${esc(p.name)}</b> ${eur(k.c)}` +
     (d24 != null ? ` (${d24 >= 0 ? '+' : ''}${d24.toFixed(1).replace('.', ',')} % 24 h)` : '') +
     `\nRSI ${s.rsi != null ? s.rsi.toFixed(0) : '–'} · ${trendText(ind, i, k.c)}` +
@@ -122,7 +125,8 @@ function dollarLine(fx) {
   if (!fx) return CONFIG.dxy ? '<b>Dólar</b>: sin datos de EUR/USD, señales calculadas sin filtro DXY' : '';
   const d = fx.map(k => 1 / k.c), e = Ind.ema(d, CONFIG.signals.dxyEma || 50);
   const i = d.length - 1, last = fx[i].c;
-  const ago = fx.length > 24 ? (fx[i - 24].c / last - 1) * 100 : null; // variación del dólar
+  const back = Math.max(1, Math.round(86400e3 / BAR));
+  const ago = fx.length > back ? (fx[i - back].c / last - 1) * 100 : null; // variación del dólar
   return `<b>Dólar</b> (DXY aprox., EUR/USD ${last.toFixed(4).replace('.', ',')}): ` +
     (e[i] == null ? 'sin datos suficientes' : d[i] > e[i] ? 'fuerte, sobre su media' : 'débil, bajo su media') +
     (ago != null ? ` · ${ago >= 0 ? '+' : ''}${ago.toFixed(2).replace('.', ',')} % 24 h` : '');
@@ -162,7 +166,7 @@ async function main() {
     const ps = st.pairs[p.name] || {};
     const lastT = candles[candles.length - 1].t;
     // Primera vez: solo la última vela. Si el ejecutor se retrasó, como mucho las 3 últimas.
-    const from = Math.max(ps.lastChecked != null ? ps.lastChecked + 1 : lastT, lastT - 2 * HOUR);
+    const from = Math.max(ps.lastChecked != null ? ps.lastChecked + 1 : lastT, lastT - 2 * BAR);
     for (let i = 0; i < candles.length; i++) {
       const k = candles[i]; if (k.t < from) continue;
       const s = res.sig[i];

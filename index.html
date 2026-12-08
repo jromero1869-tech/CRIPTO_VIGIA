@@ -36,6 +36,7 @@ table{border-collapse:collapse;width:100%}th,td{padding:8px 10px;border-bottom:1
 
 <style>
 .top{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between}
+.seg{display:flex;border:1px solid var(--rule);border-radius:8px;overflow:hidden}.seg button{border:0;border-radius:0;background:var(--bg)}.seg button[aria-pressed=true]{background:var(--teal);color:#fff}
 .tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:18px}
 .tab{display:block;text-align:left;padding:12px 14px;min-height:0;border-radius:10px;background:var(--bg);border:1px solid var(--rule)}
 .tab[aria-pressed=true]{border-color:var(--teal);box-shadow:inset 0 0 0 1px var(--teal);background:var(--panel)}
@@ -45,8 +46,8 @@ table{border-collapse:collapse;width:100%}th,td{padding:8px 10px;border-bottom:1
 </style>
 <header class="band">
   <div class="top">
-    <div><h1>Vigía cripto</h1><div class="mut"><small>Velas de 1 h · datos de mercado de Binance · <span id="upd">cargando…</span></small></div></div>
-    <button id="refresh">Actualizar</button>
+    <div><h1>Vigía cripto</h1><div class="mut"><small>Velas de <span id="ivLabel">1 h</span> · datos de mercado de Binance · <span id="upd">cargando…</span></small></div></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><div class="seg" id="ivSeg" role="group" aria-label="Marco temporal"><button data-iv="1h">1 h</button><button data-iv="4h">4 h</button><button data-iv="1d">1 día</button></div><button id="refresh">Actualizar</button></div>
   </div>
   <div class="tabs" id="tabs"></div>
 </header>
@@ -94,8 +95,10 @@ table{border-collapse:collapse;width:100%}th,td{padding:8px 10px;border-bottom:1
     <div><label for="bPer">Periodo</label><select id="bPer"><option value="30">1 mes</option><option value="90" selected>3 meses</option><option value="180">6 meses</option><option value="365">1 año</option></select></div>
     <div><label for="bThr">Umbral de señal (puntos)</label><input id="bThr" type="number" min="1" max="8" step="1"></div>
     <div><label for="bFee">Comisión por lado (%)</label><input id="bFee" type="number" min="0" step="0.01"></div>
-    <div><label for="bStop">Stop-loss (%)</label><input id="bStop" type="number" min="0" step="0.5"></div>
-    <div><label for="bTake">Objetivo (%)</label><input id="bTake" type="number" min="0" step="0.5"></div>
+    <div><label for="bTrend">Solo sobre EMA 200</label><select id="bTrend"><option value="1">Sí</option><option value="0">No</option></select></div>
+    <div><label for="bMode">Tipo de stop</label><select id="bMode"><option value="atr">ATR</option><option value="pct">Porcentaje</option></select></div>
+    <div><label for="bStop" id="lStop">Stop-loss</label><input id="bStop" type="number" min="0" step="0.5"></div>
+    <div><label for="bTake" id="lTake">Objetivo</label><input id="bTake" type="number" min="0" step="0.5"></div>
     <div><label for="bRsiL">RSI sobreventa / sobrecompra</label><div style="display:flex;gap:6px"><input id="bRsiL" type="number" min="5" max="50"><input id="bRsiH" type="number" min="50" max="95"></div></div>
     <div><label for="bDxy">Peso del dólar (DXY)</label><input id="bDxy" type="number" min="0" max="3" step="1"></div>
     <div><button class="pri" type="submit" style="width:100%">Ejecutar backtest</button></div>
@@ -124,12 +127,13 @@ table{border-collapse:collapse;width:100%}th,td{padding:8px 10px;border-bottom:1
 {
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const HOUR = 3600e3;
+const IVS = { '1h': { ms: 3600e3, kr: 60, label: '1 h', perDay: 24 }, '4h': { ms: 4 * 3600e3, kr: 240, label: '4 h', perDay: 6 }, '1d': { ms: 86400e3, kr: 1440, label: '1 día', perDay: 1 } };
+const IV = () => IVS[S.iv] || IVS['1h'];
 const store = { get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
                 set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 
 let CONFIG = { pairs: [ { name: 'BTC/EUR', binance: 'BTCEUR', kraken: 'XBTEUR' }, { name: 'ETH/EUR', binance: 'ETHEUR', kraken: 'ETHEUR' }, { name: 'XRP/EUR', binance: 'XRPEUR', kraken: 'XRPEUR' } ], signals: {} };
-const S = { pair: store.get('cv.pair', 'BTC/EUR'), data: {}, src: {}, fx: null };
+const S = { pair: store.get('cv.pair', 'BTC/EUR'), iv: store.get('cv.iv', null), data: {}, src: {}, fx: null };
 const extra = (candles, fx = S.fx) => ({ dxy: fx ? Ind.dxyFromFx(candles, fx.filter(k => !k.open)) : null });
 
 // ---------- Formato ----------
@@ -150,7 +154,7 @@ async function klines(sym, { limit = 1000, endTime } = {}) {
   let err;
   for (const h of HOSTS) {
     try {
-      const r = await fetch(`${h}/api/v3/klines?symbol=${sym}&interval=1h&limit=${limit}` + (endTime ? `&endTime=${endTime}` : ''));
+      const r = await fetch(`${h}/api/v3/klines?symbol=${sym}&interval=${S.iv}&limit=${limit}` + (endTime ? `&endTime=${endTime}` : ''));
       if (!r.ok) throw new Error(r.status);
       const now = Date.now();
       return (await r.json()).map(k => ({ t: k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[5], open: k[6] >= now }));
@@ -159,7 +163,7 @@ async function klines(sym, { limit = 1000, endTime } = {}) {
   throw err;
 }
 async function krakenOHLC(pair) {
-  const r = await fetch(`https://api.kraken.com/0/public/OHLC?pair=${pair}&interval=60`);
+  const r = await fetch(`https://api.kraken.com/0/public/OHLC?pair=${pair}&interval=${IV().kr}`);
   const j = await r.json(); if (j.error && j.error.length) throw new Error(j.error[0]);
   const key = Object.keys(j.result).find(k => k !== 'last'); const rows = j.result[key];
   return rows.map((k, i) => ({ t: k[0] * 1000, o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[6], open: i === rows.length - 1 }));
@@ -173,8 +177,8 @@ async function loadFx() {
   try { S.fx = await klines(d.binance); } catch { try { S.fx = await krakenOHLC(d.kraken); } catch { S.fx = null; } }
 }
 async function history(p, days) {
-  const need = days * 24; let out = []; let end;
-  while (out.length < need) {
+  const need = days * IV().perDay; let out = []; let end;
+  while (out.length < need + 201) {
     const batch = await klines(p.binance, { limit: 1000, endTime: end });
     if (!batch.length) break;
     out = batch.concat(out); end = batch[0].t - 1;
@@ -189,9 +193,15 @@ function cfg() {
   const saved = store.get('cv.cfg', {});
   return Object.assign({}, Ind.DEFAULT_CFG, CONFIG.signals, saved);
 }
+function modeFields(c = cfg()) {
+  const atr = $('bMode').value === 'atr';
+  $('lStop').textContent = atr ? 'Stop-loss (× ATR)' : 'Stop-loss (%)'; $('lTake').textContent = atr ? 'Objetivo (× ATR, 0 = sin)' : 'Objetivo (%, 0 = sin)';
+  $('bStop').value = atr ? c.stopAtr : c.stopPct; $('bTake').value = atr ? c.takeAtr : c.takePct;
+}
 function fillForm() {
   const c = cfg();
-  $('bThr').value = c.threshold; $('bFee').value = c.feePct; $('bStop').value = c.stopPct; $('bTake').value = c.takePct;
+  $('bThr').value = c.threshold; $('bFee').value = c.feePct; $('bTrend').value = c.trendOnly ? '1' : '0'; $('bMode').value = c.stopMode;
+  modeFields(c);
   $('bRsiL').value = c.rsiLow; $('bRsiH').value = c.rsiHigh; $('bDxy').value = c.dxyWeight;
 }
 
@@ -240,7 +250,7 @@ function drawPair() {
   charts.rsiS.setData(rs);
   charts.candles.setMarkers(sig.filter(s => s.side).map(s => ({ time: localSec(s.t), position: s.side === 'buy' ? 'belowBar' : 'aboveBar',
     color: s.side === 'buy' ? up : dn, shape: s.side === 'buy' ? 'arrowUp' : 'arrowDown', text: (s.score > 0 ? '+' : '') + s.score })));
-  if (charts.shown !== S.pair) { charts.main.timeScale().setVisibleLogicalRange({ from: all.length - 240, to: all.length + 3 }); charts.shown = S.pair; }
+  if (charts.shown !== S.pair + S.iv) { charts.main.timeScale().setVisibleLogicalRange({ from: all.length - 240, to: all.length + 3 }); charts.shown = S.pair + S.iv; }
   reading(p, closed, sig, ind);
 }
 
@@ -250,6 +260,7 @@ function reading(p, closed, sig, ind) {
   $('readTitle').textContent = 'Lectura de ' + p.name;
   $('score').textContent = (s.score > 0 ? '+' : '') + s.score; $('score').className = 'score num ' + cls(s.score);
   $('verdict').textContent = s.side === 'buy' ? 'Señal de compra en la última vela' : s.side === 'sell' ? 'Señal de venta en la última vela'
+    : s.blocked ? 'Compra descartada: el precio está bajo la EMA 200'
     : `Sin señal (hace falta ±${c.threshold})`;
   const tr = ind.emaTrend[i], f = ind.emaFast[i], sl = ind.emaSlow[i], h = ind.macd.hist[i], va = ind.volAvg[i];
   const rows = [
@@ -258,14 +269,14 @@ function reading(p, closed, sig, ind) {
     [`EMA ${c.emaFast} / ${c.emaSlow}`, f > sl ? 'Rápida por encima' : 'Rápida por debajo', cls(f - sl)],
     ['RSI 14', s.rsi == null ? '–' : s.rsi.toFixed(0) + (s.rsi < c.rsiLow ? ' · sobreventa' : s.rsi > c.rsiHigh ? ' · sobrecompra' : ''), s.rsi < c.rsiLow ? 'up' : s.rsi > c.rsiHigh ? 'dn' : ''],
     ['MACD (histograma)', h == null ? '–' : h > 0 ? 'Positivo' : 'Negativo', cls(h)],
-    ['Volumen vs media 20 h', va ? '×' + (k.v / va).toLocaleString('es-ES', { maximumFractionDigits: 1 }) : '–', va && k.v >= c.volMult * va ? 'amb' : ''],
+    ['Volumen vs media 20 velas', va ? '×' + (k.v / va).toLocaleString('es-ES', { maximumFractionDigits: 1 }) : '–', va && k.v >= c.volMult * va ? 'amb' : ''],
     ['Volatilidad (Bollinger)', s.squeeze ? 'Comprimida: posible ruptura' : 'Normal', s.squeeze ? 'amb' : ''],
     dollarRow(ind, i, c)
   ];
   $('rows').innerHTML = rows.map(r => `<div><span class="mut">${esc(r[0])}</span><span class="num ${r[2]}">${esc(r[1])}</span></div>`).join('');
   const last = sig.filter(x => x.side).slice(-8).reverse();
   $('sigs').innerHTML = last.length ? last.map(x => `<li><b class="${x.side === 'buy' ? 'up' : 'dn'}">${x.side === 'buy' ? '▲ Compra' : '▼ Venta'} ${x.score > 0 ? '+' : ''}${x.score}</b>
-    <span class="mut"> · ${esc(when(x.t + HOUR))}</span><br><small class="mut">${x.why.map(esc).join(' · ')}</small></li>`).join('')
+    <span class="mut"> · ${esc(when(x.t + IV().ms))}</span><br><small class="mut">${x.why.map(esc).join(' · ')}</small></li>`).join('')
     : '<li class="mut">Ninguna en las últimas velas cargadas.</li>';
 }
 
@@ -280,7 +291,7 @@ function dollarRow(ind, i, c) {
 function tabs() {
   $('tabs').innerHTML = CONFIG.pairs.map(p => {
     const a = S.data[p.name]; if (!a) return `<button class="tab" data-p="${esc(p.name)}" aria-pressed="${p.name === S.pair}"><b>${esc(p.name)}</b><span class="mut">sin datos</span></button>`;
-    const closed = a.filter(k => !k.open); const last = a[a.length - 1]; const ago = a[a.length - 25];
+    const closed = a.filter(k => !k.open); const last = a[a.length - 1]; const ago = a[a.length - 1 - IV().perDay];
     const { sig } = Ind.signals(closed, cfg(), extra(closed)); const s = sig[sig.length - 1];
     const chip = s.side ? `<span class="chip ${s.side === 'buy' ? 'up' : 'dn'}">${s.side === 'buy' ? 'compra' : 'venta'} ${s.score > 0 ? '+' : ''}${s.score}</span>`
       : s.squeeze ? '<span class="chip amb">compresión</span>' : `<span class="chip mut">RSI ${s.rsi ? s.rsi.toFixed(0) : '–'}</span>`;
@@ -295,67 +306,77 @@ async function refresh() {
   res.pop();
   const failed = res.filter(r => r.status === 'rejected').length;
   $('upd').textContent = failed === CONFIG.pairs.length ? 'sin conexión con Binance ni Kraken' :
-    'actualizado ' + new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) + (failed ? ` · ${failed} par(es) sin datos` : '');
+    'actualizado ' + new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) + (failed ? ` · ${failed} par(es) sin datos` : '') +
+    (CONFIG.interval && CONFIG.interval !== S.iv ? ` · los avisos usan velas de ${IVS[CONFIG.interval] ? IVS[CONFIG.interval].label : CONFIG.interval}` : '');
   tabs(); drawPair(); renderPortfolio();
 }
 
 // ---------- Backtest ----------
+function summarize(bt, startT) {
+  const trades = bt.trades.filter(t => t.inT >= startT);
+  const curve = bt.curve.filter(x => x.t >= startT);
+  const base = curve.length ? (bt.curve[bt.curve.indexOf(curve[0]) - 1] || curve[0]).eq : 1;
+  const total = curve.length ? curve[curve.length - 1].eq / base - 1 : 0;
+  const wins = trades.filter(t => t.ret > 0).length;
+  const gp = trades.filter(t => t.ret > 0).reduce((s, t) => s + t.ret, 0), gl = -trades.filter(t => t.ret <= 0).reduce((s, t) => s + t.ret, 0);
+  let peak = 1, dd = 0; for (const x of curve) { const v = x.eq / base; peak = Math.max(peak, v); dd = Math.max(dd, 1 - v / peak); }
+  return { trades, curve, base, total, wins, pf: gl > 0 ? gp / gl : null, dd };
+}
+
 async function runBacktest(e) {
   e.preventDefault();
-  const saved = { threshold: +$('bThr').value, feePct: +$('bFee').value, stopPct: +$('bStop').value, takePct: +$('bTake').value, rsiLow: +$('bRsiL').value, rsiHigh: +$('bRsiH').value, dxyWeight: +$('bDxy').value };
+  const atrMode = $('bMode').value === 'atr';
+  const saved = Object.assign(store.get('cv.cfg', {}), { threshold: +$('bThr').value, feePct: +$('bFee').value, rsiLow: +$('bRsiL').value, rsiHigh: +$('bRsiH').value,
+    dxyWeight: +$('bDxy').value, trendOnly: $('bTrend').value === '1', stopMode: $('bMode').value },
+    atrMode ? { stopAtr: +$('bStop').value, takeAtr: +$('bTake').value } : { stopPct: +$('bStop').value, takePct: +$('bTake').value });
   store.set('cv.cfg', saved);
+  tabs(); drawPair();
   const p = CONFIG.pairs.find(x => x.name === S.pair); const days = +$('bPer').value;
   let candles;
   try { candles = await history(p, days); } catch { $('btOut').innerHTML = '<p class="dn">No se pudo descargar el histórico de Binance.</p>'; return; }
   let fxH = null; if (CONFIG.dxy) { try { fxH = await history({ binance: CONFIG.dxy.binance }, days); } catch {} }
   const ex = extra(candles, fxH);
-  const warm = Math.max(0, candles.length - days * 24);
-  const bt = Ind.backtest(candles, cfg(), ex);
-  // Misma estrategia sin el filtro del dólar, para comparar
-  const startT0 = candles[warm].t;
-  const bt0 = Ind.backtest(candles, Object.assign(cfg(), { dxyWeight: 0 }), ex);
-  const c0curve = bt0.curve.filter(x => x.t >= startT0); const b0 = c0curve.length ? (bt0.curve[bt0.curve.indexOf(c0curve[0]) - 1] || c0curve[0]).eq : 1;
-  const totalNoDxy = c0curve.length ? c0curve[c0curve.length - 1].eq / b0 - 1 : 0;
-  const nNoDxy = bt0.trades.filter(t => t.inT >= startT0).length;
-  const startT = candles[warm].t;
-  const trades = bt.trades.filter(t => t.inT >= startT);
-  const curve = bt.curve.filter(x => x.t >= startT);
-  const base = curve.length ? (bt.curve[bt.curve.indexOf(curve[0]) - 1] || curve[0]).eq : 1;
-  const total = curve.length ? curve[curve.length - 1].eq / base - 1 : 0;
+  const warm = Math.max(0, candles.length - days * IV().perDay);
+  const startT = candles[warm].t; const c = cfg();
+  const R = summarize(Ind.backtest(candles, c, ex), startT);
+  const G = summarize(Ind.backtest(candles, Object.assign({}, c, { feePct: 0 }), ex), startT);      // sin comisiones
+  const N = summarize(Ind.backtest(candles, Object.assign({}, c, { dxyWeight: 0 }), ex), startT);   // sin dólar
   const hold = candles[candles.length - 1].c / candles[warm].c - 1;
-  const wins = trades.filter(t => t.ret > 0).length;
-  const gp = trades.filter(t => t.ret > 0).reduce((s, t) => s + t.ret, 0), gl = -trades.filter(t => t.ret <= 0).reduce((s, t) => s + t.ret, 0);
-  let peak = 1, dd = 0; for (const x of curve) { const v = x.eq / base; peak = Math.max(peak, v); dd = Math.max(dd, 1 - v / peak); }
-  const verdict = trades.length < 5 ? 'Muy pocas operaciones para sacar conclusiones.'
-    : total > hold && total > 0 ? 'La estrategia batió a comprar y mantener en este periodo.'
-    : total > 0 ? 'Ganó dinero, pero menos que comprar y mantener.' : 'Con estas reglas y comisiones, la estrategia perdió dinero en este periodo.';
+  const n = R.trades.length;
+  const verdict = n < 10 ? 'Muy pocas operaciones para sacar conclusiones.'
+    : G.total <= 0 ? 'Las señales no tienen ventaja: pierden incluso sin comisiones.'
+    : R.total <= 0 ? 'Las señales tienen algo de ventaja, pero las comisiones se la comen.'
+    : R.total > hold ? 'La estrategia ganó dinero y batió a comprar y mantener.' : 'Ganó dinero, aunque menos que comprar y mantener.';
+  const feeCost = G.total - R.total;
   $('btOut').innerHTML = `
     <p style="font-family:'Libre Caslon Text',Georgia,serif;font-size:22px;margin:18px 0 0">${esc(verdict)}</p>
     <div class="kpis">
-      <div><span class="mut">Estrategia</span><b class="${cls(total)}">${pct(total)}</b></div>
+      <div><span class="mut">Estrategia (neta)</span><b class="${cls(R.total)}">${pct(R.total)}</b></div>
+      <div><span class="mut">Antes de comisiones</span><b class="${cls(G.total)}">${pct(G.total)}</b></div>
       <div><span class="mut">Comprar y mantener</span><b class="${cls(hold)}">${pct(hold)}</b></div>
-      <div><span class="mut">Operaciones</span><b>${trades.length}</b></div>
-      <div><span class="mut">Aciertos</span><b>${trades.length ? pct(wins / trades.length, 0).replace('+', '') : '–'}</b></div>
-      <div><span class="mut">Factor de beneficio</span><b>${gl > 0 ? (gp / gl).toLocaleString('es-ES', { maximumFractionDigits: 2 }) : '–'}</b></div>
-      <div><span class="mut">Caída máxima</span><b class="dn">${pct(-dd)}</b></div>
+      <div><span class="mut">Operaciones</span><b>${n}</b></div>
+      <div><span class="mut">Aciertos</span><b>${n ? pct(R.wins / n, 0).replace('+', '') : '–'}</b></div>
+      <div><span class="mut">Factor de beneficio</span><b>${R.pf != null ? R.pf.toLocaleString('es-ES', { maximumFractionDigits: 2 }) : '–'}</b></div>
+      <div><span class="mut">Caída máxima</span><b class="dn">${pct(-R.dd)}</b></div>
     </div>
-    <p style="margin:-8px 0 16px">${!fxH ? '<span class="mut">Sin histórico de EUR/USD: el backtest se ha hecho sin filtro del dólar.</span>'
-      : +$('bDxy').value > 0 ? `Sin el filtro del dólar habría dado <b class="${cls(totalNoDxy)}">${pct(totalNoDxy)}</b> con ${nNoDxy} operaciones: el DXY <b>${totalNoDxy < total ? 'mejora' : 'no mejora'}</b> la estrategia en este periodo.`
-      : `<span class="mut">Filtro del dólar desactivado (peso 0).</span>`}</p>
+    <p style="margin:-8px 0 8px">Las comisiones han restado <b>${(feeCost * 100).toLocaleString('es-ES', { maximumFractionDigits: 1 })} puntos</b>${n ? ` (${n} operaciones × ${(2 * c.feePct).toLocaleString('es-ES')} % ida y vuelta)` : ''}.</p>
+    <p style="margin:0 0 16px">${!fxH ? '<span class="mut">Sin histórico de EUR/USD: el backtest se ha hecho sin filtro del dólar.</span>'
+      : c.dxyWeight > 0 ? `Sin el filtro del dólar habría dado <b class="${cls(N.total)}">${pct(N.total)}</b> con ${N.trades.length} operaciones: el DXY <b>${N.total < R.total ? 'mejora' : 'no mejora'}</b> la estrategia en este periodo.`
+      : '<span class="mut">Filtro del dólar desactivado (peso 0).</span>'}</p>
     <div id="eqChart"></div>
     <div class="scroll" style="margin-top:16px;max-height:360px;overflow-y:auto"><table class="num"><thead><tr><th>Entrada</th><th>Salida</th><th class="r">Precio entrada</th><th class="r">Precio salida</th><th class="r">Resultado</th><th>Motivo</th></tr></thead><tbody>
-    ${trades.slice().reverse().map(t => `<tr><td>${esc(when(t.inT))}</td><td>${esc(when(t.outT))}</td><td class="r">${eur(t.entry)}</td><td class="r">${eur(t.exit)}</td><td class="r ${cls(t.ret)}">${pct(t.ret, 2)}</td><td>${esc(t.reason)}</td></tr>`).join('')}
+    ${R.trades.slice().reverse().map(t => `<tr><td>${esc(when(t.inT))}</td><td>${esc(when(t.outT))}</td><td class="r">${eur(t.entry)}</td><td class="r">${eur(t.exit)}</td><td class="r ${cls(t.ret)}">${pct(t.ret, 2)}</td><td>${esc(t.reason)}</td></tr>`).join('')}
     </tbody></table></div>
-    <p class="mut"><small>${esc(p.name)} · ${days} días · DXY aproximado con EUR/USD (57,6 % del índice) · comisión ${esc($('bFee').value)} % por lado · datos Binance. Resultados pasados no garantizan los futuros; el backtest no incluye deslizamiento.</small></p>`;
+    <p class="mut"><small>${esc(p.name)} · velas de ${IV().label} · ${days} días · ${c.trendOnly ? 'solo a favor de tendencia' : 'compra en cualquier tendencia'} · stop ${c.stopMode === 'atr' ? c.stopAtr + ' × ATR' : c.stopPct + ' %'} · DXY aproximado con EUR/USD · comisión ${esc(String(c.feePct))} % por lado · datos Binance. Resultados pasados no garantizan los futuros; el backtest no incluye deslizamiento.</small></p>`;
   if (window.LightweightCharts) {
     if (charts.eq) { try { charts.eq.remove(); } catch {} }
     const ec = LightweightCharts.createChart($('eqChart'), chartOpts()); charts.eq = ec;
     const pf = { type: 'percent', precision: 1, minMove: 0.1 };
-    const s1 = ec.addLineSeries({ color: css('--teal'), lineWidth: 2, priceFormat: pf, title: 'Estrategia' });
-    const s2 = ec.addLineSeries({ color: '#8a8f96', lineWidth: 1, priceFormat: pf, title: 'Mantener' });
-    s1.setData(curve.map(x => ({ time: localSec(x.t), value: (x.eq / base - 1) * 100 })));
-    const c0 = candles[warm].c; s2.setData(candles.slice(warm).map(k => ({ time: localSec(k.t), value: (k.c / c0 - 1) * 100 })));
-    ec.timeScale().fitContent();
+    const line = (color, w, title, data) => ec.addLineSeries({ color, lineWidth: w, priceFormat: pf, title }).setData(data);
+    line(css('--teal'), 2, 'Neta', R.curve.map(x => ({ time: localSec(x.t), value: (x.eq / R.base - 1) * 100 })));
+    line(css('--amb'), 1, 'Sin comisiones', G.curve.map(x => ({ time: localSec(x.t), value: (x.eq / G.base - 1) * 100 })));
+    const c0 = candles[warm].c; line('#8a8f96', 1, 'Mantener', candles.slice(warm).map(k => ({ time: localSec(k.t), value: (k.c / c0 - 1) * 100 })));
+    requestAnimationFrame(() => ec.timeScale().fitContent());
   }
 }
 
@@ -443,6 +464,12 @@ function renderPortfolio() {
 // ---------- Eventos ----------
 $('tabs').addEventListener('click', e => { const b = e.target.closest('.tab'); if (!b) return; S.pair = b.dataset.p; store.set('cv.pair', S.pair); tabs(); drawPair(); });
 $('refresh').addEventListener('click', refresh);
+$('bMode').addEventListener('change', () => modeFields());
+$('ivSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.dataset.iv === S.iv) return; setIv(b.dataset.iv); refresh(); });
+function setIv(iv) {
+  S.iv = IVS[iv] ? iv : '1h'; store.set('cv.iv', S.iv); $('ivLabel').textContent = IV().label;
+  for (const b of document.querySelectorAll('#ivSeg button')) b.setAttribute('aria-pressed', String(b.dataset.iv === S.iv));
+}
 $('btForm').addEventListener('submit', runBacktest);
 $('csv').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f) return;
@@ -457,7 +484,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', rebuild);
 (async () => {
   try { const r = await fetch('config.json', { cache: 'no-store' }); if (r.ok) CONFIG = await r.json(); } catch {}
   if (!CONFIG.pairs.some(p => p.name === S.pair)) S.pair = CONFIG.pairs[0].name;
-  fillForm(); buildCharts(); await refresh();
+  setIv(S.iv || CONFIG.interval || '1h'); fillForm(); buildCharts(); await refresh();
   setInterval(refresh, 60e3);
 })();
 }

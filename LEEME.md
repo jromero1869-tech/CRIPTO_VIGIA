@@ -1,6 +1,6 @@
 # Vigía cripto
 
-Análisis técnico de BTC, ETH y XRP contra el euro, con velas de 1 h y avisos por Telegram. No necesitas servidor ni tener el Mac encendido: GitHub ejecuta el vigilante cada hora y aloja el panel, gratis.
+Análisis técnico de BTC, ETH y XRP contra el euro, con velas de 1 h, 4 h o diarias y avisos por Telegram. No necesitas servidor ni tener el Mac encendido: GitHub ejecuta el vigilante cada hora y aloja el panel, gratis.
 
 - **Panel** (`index.html`): gráfico de velas con EMA 9/21/200, volumen y RSI, la lectura actual, las últimas señales, un backtest con comisiones y tu cartera de Kraken con FIFO. Funciona en el iPad y en el Mac.
 - **Vigilante** (`watcher.js` + `.github/workflows/vigilante.yml`): cada hora, a los 3 minutos del cierre de la vela, revisa los tres pares y te manda un Telegram si hay señal.
@@ -17,11 +17,24 @@ Análisis técnico de BTC, ETH y XRP contra el euro, con velas de 1 h y avisos p
 | Precio a favor de la EMA 200 (solo si ya hay algo) | ±1 |
 | Dólar (DXY) a favor o en contra (solo si ya hay algo) | ±1 |
 
-Te avisa con **+3 o más** (posible giro alcista) o con **−3 o menos** (posible giro bajista). Aparte, te avisa cuando las bandas de Bollinger se comprimen al 15 % más estrecho de las últimas 120 h: suele preceder a un movimiento fuerte, aunque no dice hacia dónde. A las 8:00 te llega además un resumen de los tres pares.
+Te avisa con **+3 o más** (posible giro alcista) o con **−3 o menos** (posible giro bajista). Aparte, te avisa cuando las bandas de Bollinger se comprimen al 15 % más estrecho de las últimas 120 velas: suele preceder a un movimiento fuerte, aunque no dice hacia dónde. A las 8:00 te llega además un resumen de los tres pares.
 
-**El dólar (DXY).** Funciona como filtro: si ya hay una señal, un dólar débil (DXY por debajo de su EMA de 50 h) refuerza las compras y resta a las ventas, y un dólar fuerte hace lo contrario. El DXY se aproxima con EUR/USD, que es el 57,6 % del índice, porque Binance lo ofrece cada hora con años de histórico; así el panel, el backtest y los avisos usan exactamente el mismo dato. Ojo: operando en pares contra el euro, parte del efecto dólar ya viene descontado. Si el dólar se fortalece, el euro cae, y BTC/EUR baja menos que BTC/USD. Por eso el backtest compara siempre el resultado con y sin este filtro. Para desactivarlo, pon `"dxyWeight": 0` en `config.json`.
+**El dólar (DXY).** Funciona como filtro: si ya hay una señal, un dólar débil (DXY por debajo de su EMA de 50 velas) refuerza las compras y resta a las ventas, y un dólar fuerte hace lo contrario. El DXY se aproxima con EUR/USD, que es el 57,6 % del índice, porque Binance lo ofrece cada hora con años de histórico; así el panel, el backtest y los avisos usan exactamente el mismo dato. Ojo: operando en pares contra el euro, parte del efecto dólar ya viene descontado. Si el dólar se fortalece, el euro cae, y BTC/EUR baja menos que BTC/USD. Por eso el backtest compara siempre el resultado con y sin este filtro. Para desactivarlo, pon `"dxyWeight": 0` en `config.json`.
 
-Todo se ajusta en `config.json`, editándolo directamente en GitHub.
+## Ajustes de la estrategia
+
+Los avisos se configuran en `config.json`, editándolo directamente en GitHub (abre el archivo y pulsa el lápiz). Los valores de partida vienen del primer backtest: en velas de 1 h, las comisiones se comían toda la ventaja.
+
+| Ajuste | Valor inicial | Qué hace |
+|---|---|---|
+| `interval` | `"4h"` | Marco temporal de los avisos: `"1h"`, `"4h"` o `"1d"`. |
+| `threshold` | `3` | Puntos necesarios para avisar. Más alto, menos señales y más exigentes. |
+| `trendOnly` | `true` | Solo avisa de compras con el precio sobre la EMA 200. Las ventas avisan siempre, porque sirven para salir. |
+| `stopMode` | `"atr"` | Stop y objetivo en múltiplos de ATR (`"atr"`) o en porcentaje (`"pct"`). Solo afecta al backtest. |
+| `stopAtr` / `takeAtr` | `2` / `4` | Stop a 2 ATR y objetivo a 4 ATR del precio de entrada (0 = sin objetivo). |
+| `dxyWeight` | `1` | Peso del filtro del dólar (0 = desactivado). |
+
+Antes de cambiar `config.json`, prueba la combinación en el panel. Los ajustes del backtest se guardan en tu navegador y no tocan los avisos. Fíjate sobre todo en la cifra **«Antes de comisiones»**: si es negativa, las señales no tienen ventaja y no hay ajuste de stop que lo arregle. Si es positiva pero la neta es negativa, el problema son los costes, y la solución es operar menos o con órdenes límite (comisión *maker*, 0,25 %).
 
 ## Puesta en marcha (unos 15 minutos)
 
@@ -50,7 +63,7 @@ En el iPad, abre esa dirección en Safari y pulsa **Compartir → Añadir a pant
 Ve a **Actions → Vigilante cripto → Run workflow** y deja el modo en `test`. En menos de un minuto te llegará un Telegram con el estado de los tres pares. A partir de ahí funciona solo, cada hora.
 
 ## A tener en cuenta
-- **Retrasos**: GitHub no garantiza la hora exacta de las tareas programadas. Lo normal es que lleguen entre 3 y 15 minutos después del cierre de la vela; en horas punta, algo más. Para velas de 1 h es asumible.
+- **Retrasos**: GitHub no garantiza la hora exacta de las tareas programadas. Lo normal es que lleguen entre 3 y 15 minutos después del cierre de la vela; en horas punta, algo más. Para velas de 4 h o diarias no importa.
 - **60 días**: si el repositorio pasa 60 días sin ningún cambio, GitHub pausa las tareas programadas y te avisa por correo. Para reactivarlas basta con pulsar *Enable workflow* en Actions o con editar cualquier archivo.
 - **Datos**: el vigilante intenta primero con Binance. Si Binance bloquea los servidores de GitHub, que están en EE. UU., usa Kraken automáticamente; el aviso indica la fuente.
 - **Comisión**: el backtest parte de un 0,40 % por lado, la comisión taker del nivel inicial de Kraken Pro. Ajústala a tu nivel real.

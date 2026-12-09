@@ -416,6 +416,7 @@ async function runBacktest(e) {
   const verdict = n < 10 ? 'Muy pocas operaciones para sacar conclusiones.'
     : G.total <= 0 ? 'Las señales no tienen ventaja: pierden incluso sin comisiones.'
     : R.total <= 0 ? 'Las señales tienen algo de ventaja, pero las comisiones se la comen.'
+    : R.total < 0.03 ? 'Prácticamente en tablas: las comisiones se comen casi toda la ventaja.'
     : R.total > hold ? 'La estrategia ganó dinero y batió a comprar y mantener.' : 'Ganó dinero, aunque menos que comprar y mantener.';
   const feeCost = G.total - R.total;
   $('btOut').innerHTML = `
